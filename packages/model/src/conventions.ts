@@ -1,5 +1,6 @@
 import { parse as parseYaml } from 'yaml';
 import { lineEnd, lineStart } from './source';
+import { taskMarkerOf } from './tasks';
 import type {
   Document,
   EditNode,
@@ -18,6 +19,7 @@ const IDENTITY_COMMENT = /<!--[ \t]*\^([\s\S]*?)-->/g;
 const GRAPH_ANY = /<!--[ \t]*markmap:[ \t]*graph\b/g;
 const GRAPH_START = /^<!--[ \t]*markmap:[ \t]*graph(?=[ \t\r\n]|-->)/;
 const ID = /^[A-Za-z0-9]{1,3}$/;
+const WEIGHT = /^[1-9][0-9]*$/;
 const REF = /^(?:root|[A-Za-z0-9]{1,3})$/;
 const ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 const UNSAFE = /<!--|-->/;
@@ -306,7 +308,7 @@ function readIdentities(
   const identities = new Map<string, string>();
   const markers = new Map<string, NodeIdentity>();
   identities.set('root', rootId);
-  if (nodes.has(rootId)) markers.set(rootId, { id: 'root', range: null });
+  if (nodes.has(rootId)) markers.set(rootId, { id: 'root', range: null, weight: null });
 
   const lineNodes = new Map<number, EditNode>();
   for (const id of order) {
@@ -360,7 +362,9 @@ function readIdentities(
         addIssue(issues, 'E_IDENTITY', 'The root identity is reserved', range, node.id);
         continue;
       }
-      if (!ID.test(comment.payload)) {
+      const comma = comment.payload.indexOf(',');
+      const idPart = comma === -1 ? comment.payload : comment.payload.slice(0, comma);
+      if (!ID.test(idPart)) {
         addIssue(
           issues,
           'E_IDENTITY',
@@ -369,6 +373,31 @@ function readIdentities(
           node.id,
         );
         continue;
+      }
+      let weight: number | null = null;
+      if (comma !== -1) {
+        const rawWeight = comment.payload.slice(comma + 1);
+        if (!WEIGHT.test(rawWeight) || !Number.isSafeInteger(Number(rawWeight))) {
+          addIssue(
+            issues,
+            'E_IDENTITY',
+            'A task weight must be a positive safe integer without leading zeros',
+            range,
+            node.id,
+          );
+          continue;
+        }
+        weight = Number(rawWeight);
+        if (weight <= 0) {
+          addIssue(
+            issues,
+            'E_IDENTITY',
+            'A task weight must be a positive safe integer without leading zeros',
+            range,
+            node.id,
+          );
+          continue;
+        }
       }
       if (!isFinalToken(source, comment)) {
         addIssue(
@@ -380,18 +409,31 @@ function readIdentities(
         );
         continue;
       }
-      const identity: NodeIdentity = { id: comment.payload, range };
+      if (weight !== null) {
+        const label = node.label ? source.slice(node.label.start, node.label.end) : '';
+        if (!label.trimStart() || node.list?.checked != null || taskMarkerOf(label) === null) {
+          addIssue(
+            issues,
+            'E_IDENTITY',
+            'A task weight can be set only on a task node',
+            range,
+            node.id,
+          );
+          weight = null;
+        }
+      }
+      const identity: NodeIdentity = { id: idPart, range, weight };
       markers.set(node.id, identity);
-      if (identities.has(comment.payload)) {
+      if (identities.has(idPart)) {
         addIssue(
           issues,
           'E_IDENTITY',
-          `The node identity "${comment.payload}" is declared more than once`,
+          `The node identity "${idPart}" is declared more than once`,
           range,
           node.id,
         );
       } else {
-        identities.set(comment.payload, node.id);
+        identities.set(idPart, node.id);
       }
       continue;
     }
@@ -501,7 +543,7 @@ function validateGraph(
     const node = nodes.get(id);
     const identity = node?.identity;
     if (!identity || identity.range === null) continue;
-    if (!referenced.has(identity.id)) {
+    if (identity.weight === null && !referenced.has(identity.id)) {
       addIssue(
         issues,
         'E_IDENTITY',

@@ -50,6 +50,7 @@ export interface NoteRange {
 export interface NodeIdentity {
   id: string;
   range: Range | null;
+  weight: number | null;
 }
 
 export interface HtmlBlockSource {

@@ -35,6 +35,7 @@ import {
   type GraphRemoval,
 } from './graph';
 import { planSetLayout } from './layout';
+import { planMoveTask, planSetTaskPanel } from './tasks';
 import {
   assertSingleLine,
   blockInsertion,
@@ -78,7 +79,9 @@ export type Command =
   | { type: 'createEdge'; from: string; to: string; label?: string | null; random?: RandomSource }
   | { type: 'deleteEdge'; from: string; to: string }
   | { type: 'setEdgeLabel'; from: string; to: string; label: string | null }
-  | { type: 'setLayout'; layout: string; node?: string | null };
+  | { type: 'setLayout'; layout: string; node?: string | null }
+  | { type: 'moveTask'; node: string; index: number; random?: RandomSource }
+  | { type: 'setTaskPanel'; open: boolean; hideCompleted: boolean; node?: string | null };
 
 export interface EditResult {
   document: Document;
@@ -142,6 +145,16 @@ export function planCommand(doc: Document, command: Command): Plan {
   }
   if (command.type === 'setLayout') {
     return planSetLayout(doc, command.layout, command.node);
+  }
+  if (command.type === 'moveTask') {
+    return planMoveTask(doc, command.node, command.index, command.random);
+  }
+  if (command.type === 'setTaskPanel') {
+    return planSetTaskPanel(
+      doc,
+      { open: command.open, hideCompleted: command.hideCompleted },
+      command.node,
+    );
   }
   const node = nodeOf(doc, command.node);
   switch (command.type) {
@@ -1594,7 +1607,7 @@ function planDeleteEdge(doc: Document, fromRef: string, toRef: string): Plan {
   const drop: { nodeId: string; range: Range }[] = [];
   for (const id of doc.order) {
     const identity = doc.nodes.get(id)?.identity;
-    if (!identity || identity.range === null) continue;
+    if (!identity || identity.range === null || identity.weight !== null) continue;
     if (!referenced.has(identity.id)) drop.push({ nodeId: id, range: identity.range });
   }
 
@@ -1843,7 +1856,7 @@ function planDeleteGroup(doc: Document, groupIndex: number): Plan {
   for (const id of doc.order) {
     const node = doc.nodes.get(id);
     const identity = node?.identity;
-    if (!identity || identity.range === null) continue;
+    if (!identity || identity.range === null || identity.weight !== null) continue;
     if (!referenced.has(identity.id)) {
       drop.push({ nodeId: id, range: identity.range });
     }
