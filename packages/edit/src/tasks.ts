@@ -85,12 +85,15 @@ function validateYaml(yaml: string): ReturnType<typeof parseYamlDocument> {
     if (isMap(tasks)) {
       for (const key of TASK_KEYS) {
         const value = tasks.get(key, true);
-        if (value === undefined || isNullScalar(value)) continue;
+        if (value === undefined) continue;
         if (!isScalar(value)) {
           throw new EditError('E_INVALID_COMMAND', `markmap.tasks.${key} is not a scalar`);
         }
         if (value.type === 'BLOCK_LITERAL' || value.type === 'BLOCK_FOLDED') {
           throw new EditError('E_INVALID_COMMAND', `Cannot modify markmap.tasks.${key}`);
+        }
+        if (value.value !== true && value.value !== false) {
+          throw new EditError('E_INVALID_COMMAND', `markmap.tasks.${key} must be a boolean`);
         }
       }
     }
@@ -154,12 +157,19 @@ function appendBlockMapLines(
 
 function insertAfterContainerKey(
   text: string,
-  key: Scalar,
+  pair: Pair,
   lines: string[],
   newline: string,
 ): string {
-  const position = lineContentEnd(text, yamlRange(key)[1]);
-  return appendLines(text, position, lines, `${keyIndent(text, key)}  `, newline);
+  const key = scalarKey(pair);
+  const keyRange = yamlRange(key);
+  const valueRange = yamlRange(pair.value);
+  const base =
+    valueRange[1] > valueRange[0]
+      ? `${text.slice(0, valueRange[0])}${text.slice(valueRange[1])}`
+      : text;
+  const position = lineContentEnd(base, keyRange[1]);
+  return appendLines(base, position, lines, `${keyIndent(base, key)}  `, newline);
 }
 
 function flowInsert(text: string, map: YAMLMap, key: string, valueText: string): string {
@@ -286,12 +296,7 @@ function setTaskKey(text: string, key: TaskKey, newline: string): string {
   }
   const markmapValue = markmapPair.value;
   if (isNullScalar(markmapValue)) {
-    return insertAfterContainerKey(
-      text,
-      scalarKey(markmapPair),
-      [`tasks:`, `  ${key}: true`],
-      newline,
-    );
+    return insertAfterContainerKey(text, markmapPair, [`tasks:`, `  ${key}: true`], newline);
   }
   const markmap = markmapValue as YAMLMap;
   const tasksPair = mapPair(markmap, 'tasks');
@@ -314,7 +319,7 @@ function setTaskKey(text: string, key: TaskKey, newline: string): string {
   }
   const tasksValue = tasksPair.value;
   if (isNullScalar(tasksValue)) {
-    return insertAfterContainerKey(text, scalarKey(tasksPair), [`${key}: true`], newline);
+    return insertAfterContainerKey(text, tasksPair, [`${key}: true`], newline);
   }
   const tasks = tasksValue as YAMLMap;
   const existing = mapPair(tasks, key);

@@ -101,3 +101,19 @@ export function readTaskPanelState(frontmatter: unknown): TaskPanelState {
     hideCompleted: tasks['hideCompleted'] === true,
   };
 }
+
+export function taskPanelStateError(frontmatter: unknown): string | null {
+  if (!isRecord(frontmatter)) return null;
+  const markmap = frontmatter['markmap'];
+  if (markmap === undefined || markmap === null) return null;
+  if (!isRecord(markmap)) return 'markmap must be a mapping';
+  const tasks = markmap['tasks'];
+  if (tasks === undefined || tasks === null) return null;
+  if (!isRecord(tasks)) return 'markmap.tasks must be a mapping';
+  for (const key of ['open', 'hideCompleted'] as const) {
+    const value = tasks[key];
+    if (value === undefined) continue;
+    if (typeof value !== 'boolean') return `markmap.tasks.${key} must be a boolean`;
+  }
+  return null;
+}

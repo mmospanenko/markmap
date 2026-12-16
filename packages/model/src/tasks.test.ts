@@ -7,6 +7,7 @@ import {
   parseDocument,
   readTaskPanelState,
   taskEntries,
+  taskPanelStateError,
   taskTitleOf,
   validateConventions,
   type Document,
@@ -196,5 +197,23 @@ describe('task panel state', () => {
       open: false,
       hideCompleted: false,
     });
+    expect(taskPanelStateError(null)).toBeNull();
+    expect(taskPanelStateError({})).toBeNull();
+    expect(taskPanelStateError({ markmap: null })).toBeNull();
+    expect(taskPanelStateError({ markmap: {} })).toBeNull();
+    expect(
+      taskPanelStateError({ markmap: { tasks: { open: true, hideCompleted: false } } }),
+    ).toBeNull();
+    expect(taskPanelStateError({ markmap: { tasks: null } })).toBeNull();
+    expect(taskPanelStateError({ markmap: 'broken' })).toBe('markmap must be a mapping');
+    expect(taskPanelStateError({ markmap: { tasks: 'broken' } })).toBe(
+      'markmap.tasks must be a mapping',
+    );
+    expect(taskPanelStateError({ markmap: { tasks: { open: 'yes' } } })).toBe(
+      'markmap.tasks.open must be a boolean',
+    );
+    expect(taskPanelStateError({ markmap: { tasks: { hideCompleted: 1 } } })).toBe(
+      'markmap.tasks.hideCompleted must be a boolean',
+    );
   });
 });
