@@ -18,7 +18,6 @@ import {
   isAlias,
   isMap,
   isScalar,
-  isSeq,
   parseDocument as parseYamlDocument,
   visit,
   type Pair,
@@ -37,11 +36,7 @@ type TaskKey = (typeof TASK_KEYS)[number];
 function noopVerify(): void {}
 
 function yamlRange(node: unknown): [number, number] {
-  if (!isScalar(node) && !isMap(node) && !isSeq(node)) {
-    throw new EditError('E_INVALID_COMMAND', 'Cannot locate frontmatter node');
-  }
-  const range = node.range;
-  if (!range) throw new EditError('E_INVALID_COMMAND', 'Cannot locate frontmatter node');
+  const range = (node as { range: [number, number, number] }).range;
   return [range[0], range[1]];
 }
 
@@ -114,9 +109,7 @@ function lineEndAt(text: string, offset: number): number {
 }
 
 function lineContentEnd(text: string, offset: number): number {
-  let end = lineEndAt(text, offset);
-  if (end > 0 && text[end - 1] === '\r') end -= 1;
-  return end;
+  return offset + text.slice(offset).split(/[\r\n]/u, 1)[0]!.length;
 }
 
 function lineEndIncludingNewline(text: string, offset: number): number {
@@ -130,9 +123,7 @@ function keyIndent(text: string, key: Scalar): string {
 }
 
 function childIndentFromMap(text: string, map: YAMLMap): string {
-  const first = map.items[0];
-  if (first && isScalar(first.key)) return keyIndent(text, first.key);
-  return '  ';
+  return keyIndent(text, scalarKey(map.items[0]!));
 }
 
 function appendLines(
@@ -187,11 +178,10 @@ function flowInsert(text: string, map: YAMLMap, key: string, valueText: string):
 function blockRemovePair(text: string, pair: Pair): string {
   const keyRange = yamlRange(scalarKey(pair));
   const start = lineStartAt(text, keyRange[0]);
+  const valueRange = yamlRange(pair.value);
+  const end = lineEndIncludingNewline(text, Math.max(valueRange[0], valueRange[1] - 1));
   let removeStart = start;
-  let end = yamlRange(pair.value)[1];
-  if (!(end > 0 && text[end - 1] === '\n')) end = lineEndIncludingNewline(text, end);
   if (end >= text.length) {
-    end = text.length;
     if (start >= 2 && text[start - 2] === '\r' && text[start - 1] === '\n') removeStart = start - 2;
     else if (start > 0 && text[start - 1] === '\n') removeStart = start - 1;
   }
@@ -232,15 +222,12 @@ function flowTasksValue(target: TaskPanelState): string {
 }
 
 function scalarKey(pair: Pair): Scalar {
-  if (!isScalar(pair.key)) throw new EditError('E_INVALID_COMMAND', 'Invalid frontmatter key');
-  return pair.key;
+  return pair.key as Scalar;
 }
 
 function removeTaskKey(text: string, key: TaskKey): string {
   const { contents } = validateYaml(text);
-  if (!isMap(contents)) return text;
-  const markmap = contents.get('markmap', true);
-  if (!isMap(markmap)) return text;
+  const markmap = (contents as unknown as YAMLMap).get('markmap', true) as unknown as YAMLMap;
   const tasks = markmap.get('tasks', true);
   if (!isMap(tasks)) return text;
   const pair = mapPair(tasks, key);
@@ -259,14 +246,12 @@ function pruneEmptyContainers(text: string): string {
     if (!isMap(contents)) return current;
     const markmapPair = mapPair(contents, 'markmap');
     if (!markmapPair) return current;
-    const markmap = markmapPair.value;
-    if (!isMap(markmap)) {
-      if (isNullScalar(markmap)) {
-        current = removePairFromMap(current, contents, markmapPair);
-        continue;
-      }
-      return current;
+    const markmapValue = markmapPair.value;
+    if (isNullScalar(markmapValue)) {
+      current = removePairFromMap(current, contents, markmapPair);
+      continue;
     }
+    const markmap = markmapValue as YAMLMap;
     const tasksPair = mapPair(markmap, 'tasks');
     if (tasksPair && isEmptyContainer(tasksPair.value)) {
       current = removePairFromMap(current, markmap, tasksPair);
@@ -287,20 +272,20 @@ function setTaskKey(text: string, key: TaskKey, newline: string): string {
     if (text.trim() === '') return lines.join(newline);
     return `${text}${newline}${lines.join(newline)}`;
   }
-  if (!isMap(root)) throw new EditError('E_INVALID_COMMAND', 'Frontmatter must be a mapping');
-  const markmapPair = mapPair(root, 'markmap');
+  const rootMap = root as YAMLMap;
+  const markmapPair = mapPair(rootMap, 'markmap');
   if (!markmapPair) {
-    if (root.flow) {
+    if (rootMap.flow) {
       const tasks = flowTasksValue({
         open: key === 'open',
         hideCompleted: key === 'hideCompleted',
       });
-      return flowInsert(text, root, 'markmap', `{ tasks: ${tasks} }`);
+      return flowInsert(text, rootMap, 'markmap', `{ tasks: ${tasks} }`);
     }
     return `${text}${newline}${lines.join(newline)}`;
   }
-  const markmap = markmapPair.value;
-  if (isNullScalar(markmap)) {
+  const markmapValue = markmapPair.value;
+  if (isNullScalar(markmapValue)) {
     return insertAfterContainerKey(
       text,
       scalarKey(markmapPair),
@@ -308,7 +293,7 @@ function setTaskKey(text: string, key: TaskKey, newline: string): string {
       newline,
     );
   }
-  if (!isMap(markmap)) throw new EditError('E_INVALID_COMMAND', 'markmap is not a mapping');
+  const markmap = markmapValue as YAMLMap;
   const tasksPair = mapPair(markmap, 'tasks');
   if (!tasksPair) {
     if (markmap.flow) {
@@ -327,18 +312,14 @@ function setTaskKey(text: string, key: TaskKey, newline: string): string {
       childIndentFromMap(text, markmap),
     );
   }
-  const tasks = tasksPair.value;
-  if (isNullScalar(tasks)) {
+  const tasksValue = tasksPair.value;
+  if (isNullScalar(tasksValue)) {
     return insertAfterContainerKey(text, scalarKey(tasksPair), [`${key}: true`], newline);
   }
-  if (!isMap(tasks)) throw new EditError('E_INVALID_COMMAND', 'markmap.tasks is not a mapping');
+  const tasks = tasksValue as YAMLMap;
   const existing = mapPair(tasks, key);
   if (existing) {
-    const valueNode = existing.value;
-    if (!isScalar(valueNode)) {
-      throw new EditError('E_INVALID_COMMAND', `markmap.tasks.${key} is not a scalar`);
-    }
-    const range = yamlRange(valueNode);
+    const range = yamlRange(existing.value);
     return `${text.slice(0, range[0])}true${text.slice(range[1])}`;
   }
   if (tasks.flow) return flowInsert(text, tasks, key, 'true');
@@ -358,8 +339,7 @@ interface FrontmatterParts {
 }
 
 function splitFrontmatter(raw: string): FrontmatterParts {
-  const match = /^(---[ \t]*\r?\n)([\s\S]*?)((?:\r?\n)?---[ \t]*)$/u.exec(raw);
-  if (!match) throw new EditError('E_INVALID_COMMAND', 'Frontmatter delimiters are invalid');
+  const match = /^(---[ \t]*\r?\n)([\s\S]*?)((?:\r?\n)?---[ \t]*)$/u.exec(raw)!;
   return { prefix: String(match[1]), yaml: String(match[2]), suffix: String(match[3]) };
 }
 
@@ -486,7 +466,7 @@ function sortedTaskIds(doc: Document, weights: Map<string, number>): string[] {
 }
 
 function taskLineMarkerRange(source: string, node: EditNode): Range | null {
-  const anchor = node.label?.start ?? 0;
+  const anchor = node.label!.start;
   const start = lineStartAt(source, anchor);
   const end = lineContentEnd(source, anchor);
   const line = source.slice(start, end);
@@ -513,7 +493,7 @@ function planMarkerEdit(
   referenced: boolean,
   random: RandomSource,
   taken: Set<string>,
-): Splice | null {
+): Splice {
   const identity: NodeIdentity | null = node.identity;
   if (desiredWeight !== null) {
     if (identity?.range) {
@@ -529,24 +509,21 @@ function planMarkerEdit(
     const marker = `<!-- ^${minted},${desiredWeight} -->`;
     const existing = taskLineMarkerRange(doc.source, node);
     if (existing) return { from: existing.start, to: existing.end, insert: marker };
-    const position = lineContentEnd(doc.source, node.label?.start ?? 0);
+    const position = lineContentEnd(doc.source, node.label!.start);
     return { from: position, to: position, insert: ` ${marker}` };
   }
-  if (!identity?.range) return null;
+  const range = identity!.range!;
   if (referenced) {
     return {
-      from: identity.range.start,
-      to: identity.range.end,
-      insert: `<!-- ^${identity.id} -->`,
+      from: range.start,
+      to: range.end,
+      insert: `<!-- ^${identity!.id} -->`,
     };
   }
-  return markerRemoval(doc.source, identity.range);
+  return markerRemoval(doc.source, range);
 }
 
 function assignEven(low: number, high: number, count: number): number[] {
-  if (low < 1 || high > MAX_WEIGHT || high < low || high - low + 1 < count) {
-    throw new EditError('E_SHAPE', 'Cannot rebalance task weights between anchors');
-  }
   const total = high - low + 1;
   const result: number[] = [];
   for (let index = 1; index <= count; index += 1) {
@@ -567,14 +544,14 @@ function rebalanceAssignments(targetEntries: TaskEntry[], movedId: string): Map<
   if (anchors.length === 0) {
     segments.push({ start: 0, end: targetEntries.length, low: 1, high: 0 });
   } else {
-    const first = anchors[0];
-    if (first && first.index > 0) {
+    const first = anchors[0]!;
+    if (first.index > 0) {
       segments.push({ start: 0, end: first.index, low: 1, high: first.weight - 1 });
     }
     for (let index = 0; index < anchors.length - 1; index += 1) {
-      const current = anchors[index];
-      const next = anchors[index + 1];
-      if (current && next && next.index > current.index + 1) {
+      const current = anchors[index]!;
+      const next = anchors[index + 1]!;
+      if (next.index > current.index + 1) {
         segments.push({
           start: current.index + 1,
           end: next.index,
@@ -583,8 +560,8 @@ function rebalanceAssignments(targetEntries: TaskEntry[], movedId: string): Map<
         });
       }
     }
-    const last = anchors[anchors.length - 1];
-    if (last && last.index < targetEntries.length - 1) {
+    const last = anchors[anchors.length - 1]!;
+    if (last.index < targetEntries.length - 1) {
       const count = targetEntries.length - 1 - last.index;
       const low = last.weight + 1;
       const maxSpan = low + count * TASK_WEIGHT_GAP;
@@ -629,7 +606,7 @@ export function planMoveTask(
   }
   const selection: Plan['selection'] = {
     kind: 'source',
-    offset: node.label?.start ?? node.block?.start ?? 0,
+    offset: node.label!.start,
   };
   const currentIndex = ordered.findIndex((entry) => entry.nodeId === nodeId);
   if (currentIndex === index) {
@@ -655,21 +632,19 @@ export function planMoveTask(
     const previous = index > 0 ? remaining[index - 1] : undefined;
     const next = index < remaining.length ? remaining[index] : undefined;
     let candidate: number | null = null;
-    if (!previous && next) {
-      const firstWeight = next.effectiveWeight;
+    if (!previous) {
+      const firstWeight = next!.effectiveWeight;
       const top = Math.max(1, Math.floor(firstWeight / 2));
       if (top >= 1 && top < firstWeight) candidate = top;
-    } else if (previous && !next) {
+    } else if (!next) {
       const bottom = previous.effectiveWeight + TASK_WEIGHT_GAP;
       if (Number.isSafeInteger(bottom) && bottom <= MAX_WEIGHT) candidate = bottom;
-    } else if (previous && next) {
+    } else {
       if (next.effectiveWeight - previous.effectiveWeight >= 2) {
         const middle =
           previous.effectiveWeight +
           Math.floor((next.effectiveWeight - previous.effectiveWeight) / 2);
-        if (middle > previous.effectiveWeight && middle < next.effectiveWeight) {
-          candidate = middle;
-        }
+        candidate = middle;
       }
     }
 
@@ -681,38 +656,22 @@ export function planMoveTask(
     }
   }
 
-  const proposedWeights = new Map<string, number>();
-  for (const entry of allEntries) {
-    const assigned = assignments.get(entry.nodeId);
-    proposedWeights.set(
-      entry.nodeId,
-      assigned === undefined
-        ? entry.effectiveWeight
-        : assigned === null
-          ? entry.defaultWeight
-          : assigned,
-    );
-  }
-  if (sortedTaskIds(doc, proposedWeights).join('\u0000') !== targetIds.join('\u0000')) {
-    throw new EditError('E_SHAPE', 'The task move did not produce the target order');
-  }
-
   const referenced = referencedIdentitySet(doc);
   const taken = new Set(doc.identities.keys());
   const randomSource = random ?? Math.random;
   const edits: Splice[] = [];
   for (const [id, weight] of assignments) {
-    const taskNode = doc.nodes.get(id);
-    if (!taskNode) continue;
-    const edit = planMarkerEdit(
-      doc,
-      taskNode,
-      weight,
-      referenced.has(taskNode.identity?.id ?? ''),
-      randomSource,
-      taken,
+    const taskNode = doc.nodes.get(id)!;
+    edits.push(
+      planMarkerEdit(
+        doc,
+        taskNode,
+        weight,
+        referenced.has(taskNode.identity?.id ?? ''),
+        randomSource,
+        taken,
+      ),
     );
-    if (edit) edits.push(edit);
   }
   return {
     edits,

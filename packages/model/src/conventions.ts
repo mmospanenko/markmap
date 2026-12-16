@@ -388,16 +388,6 @@ function readIdentities(
           continue;
         }
         weight = Number(rawWeight);
-        if (weight <= 0) {
-          addIssue(
-            issues,
-            'E_IDENTITY',
-            'A task weight must be a positive safe integer without leading zeros',
-            range,
-            node.id,
-          );
-          continue;
-        }
       }
       if (!isFinalToken(source, comment)) {
         addIssue(
@@ -410,7 +400,7 @@ function readIdentities(
         continue;
       }
       if (weight !== null) {
-        const label = node.label ? source.slice(node.label.start, node.label.end) : '';
+        const label = source.slice(node.label!.start, node.label!.end);
         if (!label.trimStart() || node.list?.checked != null || taskMarkerOf(label) === null) {
           addIssue(
             issues,

@@ -45,6 +45,18 @@ function moveTask(source: string, label: string, index: number, random: () => nu
 
 const TASKS = '# Root\n\n- ○ A\n- ○ B\n- ○ C\n';
 
+const ALL_IDENTITIES = (() => {
+  const alphabet = [...'0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'];
+  const ids: string[] = [];
+  for (const first of alphabet) {
+    ids.push(first, ...alphabet.map((second) => `${first}${second}`));
+    for (const second of alphabet) {
+      for (const third of alphabet) ids.push(`${first}${second}${third}`);
+    }
+  }
+  return ids;
+})();
+
 describe('moveTask', () => {
   it('[TC-6-6-1] moves a task to the top changing only the moved task', () => {
     const result = moveTask(TASKS, '○ B', 0);
@@ -79,6 +91,19 @@ describe('moveTask', () => {
       random: () => 0,
     });
     expect(fixed.document.source).toBe('# Root\n\n- ○ A\n- ○ B <!-- ^0,500000 -->\n- ○ C\n');
+
+    const exhausted = buildDocument(TASKS);
+    for (const id of ALL_IDENTITIES) exhausted.identities.set(id, 'x');
+    expect(
+      editError(() =>
+        applyCommand(exhausted, {
+          type: 'moveTask',
+          node: find(exhausted, '○ B').id,
+          index: 0,
+          random: () => 0,
+        }),
+      ).code,
+    ).toBe('E_SHAPE');
   });
 
   it('[TC-6-6-3] uses half of the first weight clamped to at least 1 at the top', () => {
@@ -172,6 +197,17 @@ describe('moveTask', () => {
     expect(result.document.source).toContain('- ○ A\n- ○ B');
     expect(result.edits).toHaveLength(2);
     expect(validateConventions(result.document)).toEqual([]);
+
+    const adjacentAnchorsSource = '# Root\n\n- ○ A\n- ○ B\n- ○ C <!-- ^c,2000001 -->\n- ○ D\n';
+    const adjacent = moveTask(adjacentAnchorsSource, '○ D', 2);
+    expect(titles(adjacent.document.source)).toEqual(['A', 'B', 'D', 'C']);
+    const adjacentEntries = new Map(
+      taskEntries(adjacent.document).map((entry) => [entry.title, entry]),
+    );
+    expect(adjacentEntries.get('A')?.weight).toBeNull();
+    expect(adjacentEntries.get('B')?.weight).toBeNull();
+    expect(adjacentEntries.get('C')?.weight).toBeGreaterThan(2_000_000);
+    expect(adjacentEntries.get('D')?.weight).toBeGreaterThan(2_000_000);
   });
 
   it('[TC-6-8-2] rebalances with a moved default task when the top weight is 1', () => {
@@ -254,6 +290,13 @@ describe('moveTask', () => {
       index: 0,
     });
     expect(result.document.source).toBe(weighted.source);
+    const moveDoc = buildDocument(TASKS);
+    const movePlan = planCommand(moveDoc, {
+      type: 'moveTask',
+      node: find(moveDoc, '○ B').id,
+      index: 0,
+    });
+    expect(() => movePlan.verify(moveDoc, 0)).toThrow(EditError);
   });
 
   it('[TC-6-9-2] refuses non-tasks, roots and missing nodes without modifying bytes', () => {
@@ -337,6 +380,31 @@ describe('task copy and cleanup', () => {
     });
     expect(noGraph.document.source).not.toContain('^p');
     expect(taskEntries(noGraph.document).every((entry) => entry.weight === null)).toBe(true);
+
+    const mixedTarget = buildDocument('# Root\n\n- Target\n');
+    const mixed = applyCommand(mixedTarget, {
+      type: 'insertBlock',
+      node: find(mixedTarget, 'Target').id,
+      text: '- ○ P <!-- ^p,500 -->\n  - ○ U <!-- ^u,250 -->\n\n<!-- markmap: graph\nedges:\n  - from: p\n    to: root\n-->',
+    });
+    expect(mixed.document.source).toContain('- ○ P <!-- ^p -->');
+    expect(mixed.document.source).not.toContain('^u');
+    expect(validateConventions(mixed.document)).toEqual([]);
+
+    const exhaustedTarget = buildDocument(
+      '# Root\n\n- A <!-- ^a -->\n\n<!-- markmap: graph\nedges:\n  - from: a\n    to: root\n-->\n',
+    );
+    for (const id of ALL_IDENTITIES) exhaustedTarget.identities.set(id, 'x');
+    expect(
+      editError(() =>
+        applyCommand(exhaustedTarget, {
+          type: 'insertBlock',
+          node: find(exhaustedTarget, 'A').id,
+          text: '- P <!-- ^a -->\n\n<!-- markmap: graph\nedges:\n  - from: a\n    to: root\n-->',
+          random: () => 0,
+        }),
+      ).code,
+    ).toBe('E_SHAPE');
   });
 
   it('[TC-6-10-4] preserves weighted unreferenced markers on cleanup and removes deleted subtrees', () => {
@@ -476,6 +544,13 @@ describe('setTaskPanel', () => {
     expect(leadingBlank.document.source).toBe(
       '---\nmarkmap:\n  tasks:\n    open: true\n---\n\n# Root\n',
     );
+    const partial = applyCommand(
+      buildDocument('---\nmarkmap:\n  tasks:\n    open: true\n---\n# Root\n'),
+      { type: 'setTaskPanel', open: true, hideCompleted: true },
+    );
+    expect(partial.document.source).toBe(
+      '---\nmarkmap:\n  tasks:\n    open: true\n    hideCompleted: true\n---\n# Root\n',
+    );
   });
 
   it('[TC-6-11-2] removes default keys and empty containers while preserving frontmatter', () => {
@@ -541,6 +616,13 @@ describe('setTaskPanel', () => {
       hideCompleted: false,
     });
     expect(lfTwoCleared.document.source).toBe('\n# Root\n');
+    const eofFrontmatter = '---\nmarkmap:\n  tasks:\n    open: true\n---';
+    const eofCleared = applyCommand(buildDocument(eofFrontmatter), {
+      type: 'setTaskPanel',
+      open: false,
+      hideCompleted: false,
+    });
+    expect(eofCleared.document.source).toBe('');
   });
 
   it('[TC-6-11-3] preserves BOM, CRLF, quotes, comments, body and flow mappings', () => {

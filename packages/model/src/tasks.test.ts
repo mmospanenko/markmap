@@ -114,8 +114,13 @@ describe('task entries', () => {
   it('[TC-6-3-2] exposes marker, title, completed state and default weight', () => {
     expect(taskTitleOf('Plain text')).toBe('Plain text');
     expect(taskTitleOf('  ○ Task')).toBe('Task');
-    const doc = buildDocument('# Root\n\n- ○ First\n- ✅ Done thing\n');
+    const source = '# Root\n\n- ○ First\n- ✅ Done thing\n';
+    const doc = buildDocument(source);
     const entries = taskEntries(doc);
+    const missingOrder = buildDocument(source);
+    expect(taskEntries({ ...missingOrder, order: [...missingOrder.order, 'missing'] })).toEqual(
+      entries,
+    );
     expect(entries).toEqual([
       {
         nodeId: expect.any(String),

@@ -104,7 +104,6 @@ function copyStandalone(
   for (const id of doc.order) {
     const identity = doc.nodes.get(id)?.identity;
     if (!identity || identity.range === null) continue;
-    if (identity.range.start < slice.start || identity.range.end > slice.end) continue;
     const from = identity.range.start - slice.start;
     const to = identity.range.end - slice.start;
     if (referenced.has(identity.id)) {
@@ -189,7 +188,7 @@ export function readPastedGraph(
     }
     const splices: Splice[] = [];
     for (const id of parsed.document.order) {
-      const identity = parsed.document.nodes.get(id)?.identity;
+      const identity = parsed.document.nodes.get(id)!.identity;
       if (!identity || identity.range === null) continue;
       let from = identity.range.start;
       while (from > 0) {
