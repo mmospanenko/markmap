@@ -17,7 +17,7 @@ Task nodes carry a progress marker at the start of their label. Planning a flat 
 - [REQ-6-9] Moving a task to its current position is a no-op without edits; moving a non-task, a missing node, or using an out-of-range index refuses the command without modifying the document.
 - [REQ-6-10] Copying a subtree or the whole root and pasting a block drop explicit weights from copied node markers while keeping referenced identities; graph cleanup on deleting an unrelated edge or group keeps weighted unreferenced task markers, while deleting a subtree still removes its markers and references.
 - [REQ-6-11] A `setTaskPanel` command stores non-default `markmap.tasks.open` and `markmap.tasks.hideCompleted` boolean keys, removes default keys and containers left empty, preserves other frontmatter fields, comments, blank lines, BOM, line endings, and the Markdown body, and is a no-op when the requested state already matches.
-- [REQ-6-12] Frontmatter with YAML errors, aliases, anchors, or non-mapping conflicts refuses the panel state command without modifying bytes; the editor exposes `moveTask` and `setTaskPanelState` as single history steps and `selectNode` to unfold, center, and select a node.
+- [REQ-6-12] Frontmatter with YAML errors, aliases, anchors, non-mapping conflicts, or non-boolean task panel values refuses the panel state command without modifying bytes; the editor exposes `moveTask` and `setTaskPanelState` as single history steps and `selectNode` to unfold, center, and select a node.
 
 ## Acceptance tests
 
