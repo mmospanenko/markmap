@@ -492,21 +492,54 @@ export class MarkmapEditor {
   }
 
   selectNode(nodeId: string): boolean {
-    const node = this.doc.nodes.get(nodeId);
-    if (!node) return false;
+    const path = this.pathOf(nodeId);
+    if (path === null) return false;
     if (this.notes && this.commitNotes({ keepOpen: false }) === 'error') return false;
     if (this.editing && this.commitEditing() === 'error') return false;
-    this.view.focusNode(nodeId, { animate: false });
+    const node = this.nodeAtPath(path);
+    if (node === undefined) return false;
+    this.view.focusNode(node.id, { animate: false });
     this.selectionOffset = node.label?.start ?? node.block?.start ?? 0;
-    this.select(nodeId, { reveal: false });
+    this.select(node.id, { reveal: false });
     return true;
   }
 
   moveTask(nodeId: string, index: number): boolean {
+    const path = this.pathOf(nodeId);
+    if (path === null) return false;
     if (this.notes && this.commitNotes({ keepOpen: false }) === 'error') return false;
     if (this.editing && this.commitEditing() === 'error') return false;
-    const result = this.run({ type: 'moveTask', node: nodeId, index, random: this.random });
+    const node = this.nodeAtPath(path);
+    if (node === undefined) return false;
+    const result = this.run({ type: 'moveTask', node: node.id, index, random: this.random });
     return result !== null;
+  }
+
+  private pathOf(nodeId: string): number[] | null {
+    let current = this.doc.nodes.get(nodeId);
+    if (current === undefined) return null;
+    const path: number[] = [];
+    while (current.parent !== null) {
+      const parent = this.doc.nodes.get(current.parent);
+      if (parent === undefined) return null;
+      const index = parent.children.indexOf(current.id);
+      if (index === -1) return null;
+      path.unshift(index);
+      current = parent;
+    }
+    return path;
+  }
+
+  private nodeAtPath(path: readonly number[]): EditNode | undefined {
+    let current = this.doc.nodes.get(this.doc.root);
+    if (current === undefined) return undefined;
+    for (const index of path) {
+      const childId = current.children[index];
+      if (childId === undefined) return undefined;
+      current = this.doc.nodes.get(childId);
+      if (current === undefined) return undefined;
+    }
+    return current;
   }
 
   setTaskPanelState(open: boolean, hideCompleted: boolean): boolean {

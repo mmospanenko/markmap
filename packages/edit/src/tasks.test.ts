@@ -556,15 +556,35 @@ describe('setTaskPanel', () => {
       { type: 'setTaskPanel', open: true, hideCompleted: false },
     );
     expect(explicitTasksNull.document.source).toBe(
-      '---\nmarkmap:\n  tasks:  # keep\n    open: true\n---\n# Root\n',
+      '---\nmarkmap:\n  tasks: # keep\n    open: true\n---\n# Root\n',
     );
     const explicitMarkmapNull = applyCommand(
       buildDocument('---\nmarkmap: null # note\n---\n# Root\n'),
       { type: 'setTaskPanel', open: true, hideCompleted: true },
     );
     expect(explicitMarkmapNull.document.source).toBe(
-      '---\nmarkmap:  # note\n  tasks:\n    open: true\n    hideCompleted: true\n---\n# Root\n',
+      '---\nmarkmap: # note\n  tasks:\n    open: true\n    hideCompleted: true\n---\n# Root\n',
     );
+    const removedFromNullMarkmap = applyCommand(
+      buildDocument('---\nmarkmap: null\n---\n# Root\n'),
+      { type: 'setTaskPanel', open: false, hideCompleted: true },
+    );
+    expect(removedFromNullMarkmap.document.source).toBe(
+      '---\nmarkmap:\n  tasks:\n    hideCompleted: true\n---\n# Root\n',
+    );
+    const removedFromComment = applyCommand(buildDocument('---\n# keep\n---\n# Root\n'), {
+      type: 'setTaskPanel',
+      open: false,
+      hideCompleted: true,
+    });
+    expect(removedFromComment.document.source).toBe(
+      '---\n# keep\nmarkmap:\n  tasks:\n    hideCompleted: true\n---\n# Root\n',
+    );
+    const removedOtherKey = applyCommand(
+      buildDocument('---\nmarkmap:\n  tasks:\n    hideCompleted: true\n---\n# Root\n'),
+      { type: 'setTaskPanel', open: false, hideCompleted: false },
+    );
+    expect(removedOtherKey.document.source).toBe('# Root\n');
   });
 
   it('[TC-6-11-2] removes default keys and empty containers while preserving frontmatter', () => {

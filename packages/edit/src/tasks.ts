@@ -166,7 +166,7 @@ function insertAfterContainerKey(
   const valueRange = yamlRange(pair.value);
   const base =
     valueRange[1] > valueRange[0]
-      ? `${text.slice(0, valueRange[0])}${text.slice(valueRange[1])}`
+      ? `${text.slice(0, valueRange[0]).replace(/[ \t]+$/u, '')}${text.slice(valueRange[1])}`
       : text;
   const position = lineContentEnd(base, keyRange[1]);
   return appendLines(base, position, lines, `${keyIndent(base, key)}  `, newline);
@@ -237,7 +237,9 @@ function scalarKey(pair: Pair): Scalar {
 
 function removeTaskKey(text: string, key: TaskKey): string {
   const { contents } = validateYaml(text);
-  const markmap = (contents as unknown as YAMLMap).get('markmap', true) as unknown as YAMLMap;
+  if (!isMap(contents)) return text;
+  const markmap = contents.get('markmap', true);
+  if (!isMap(markmap)) return text;
   const tasks = markmap.get('tasks', true);
   if (!isMap(tasks)) return text;
   const pair = mapPair(tasks, key);

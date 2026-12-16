@@ -5159,6 +5159,15 @@ describe('task panel editing', () => {
     expect(editor.source).toBe(source);
     expect(editor.canUndo).toBe(false);
     expect(editor.moveTask('missing', 0)).toBe(false);
+
+    const nested = setup('# Root\n\n- Parent\n  - ○ A\n- ○ B\n');
+    const oldTask = nodeId(nested.editor, '○ A');
+    clickNode(nested.container, nested.view, nodeId(nested.editor, 'Parent'));
+    key(nested.container, ' ');
+    type(nested.container, 'Renamed');
+    expect(nested.editor.moveTask(oldTask, 1)).toBe(true);
+    expect(nested.editor.source).toContain('- Renamed\n  - ○ A <!-- ^');
+    expect(nested.editor.source).toContain(',3000000 -->\n- ○ B\n');
   });
 
   it('[TC-6-12-5] selects a node and delegates unfolding and centering to the view', () => {
@@ -5175,5 +5184,13 @@ describe('task panel editing', () => {
     expect(selectedLabels(view, editor)).toEqual(['○ Child']);
     expect(editor.selectNode('missing')).toBe(false);
     expect(editor.selected).toBe(child);
+
+    clickNode(container, view, nodeId(editor, 'Parent'));
+    key(container, ' ');
+    type(container, 'Renamed');
+    expect(editor.selectNode(child)).toBe(true);
+    expect(editor.selected).not.toBe(child);
+    expect(selectedLabels(view, editor)).toEqual(['○ Child']);
+    expect(editor.selected).toBe(nodeId(editor, '○ Child'));
   });
 });
