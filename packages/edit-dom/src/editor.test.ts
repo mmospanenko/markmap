@@ -1,6 +1,12 @@
 // @vitest-environment happy-dom
 import type { GraphData, MarkmapNode, Rect, Side } from '@markmap/core';
-import { labelText, notesText, parseDocument, type Document } from '@markmap/model';
+import {
+  labelText,
+  notesText,
+  orderedTaskEntries,
+  parseDocument,
+  type Document,
+} from '@markmap/model';
 import { softTheme } from '@markmap/render';
 import type { Markmap } from '@markmap/view';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -19,6 +25,7 @@ class FakeView implements EditView {
   identities?: ReadonlyMap<string, string>;
   hit: { kind: string; nodeId?: string; groupId?: string } | undefined;
   focused: string[] = [];
+  focusOptions: Array<{ animate?: boolean } | undefined> = [];
   rects = new Map<string, Rect | undefined>();
   groupRects = new Map<string | number, Rect | undefined>();
   directions = new Map<string, Side>();
@@ -72,8 +79,9 @@ class FakeView implements EditView {
     this.setFolded(id, !this.folded.has(id));
   }
 
-  focusNode(id: string): boolean {
+  focusNode(id: string, options?: { animate?: boolean }): boolean {
     this.focused.push(id);
+    this.focusOptions.push(options);
     return true;
   }
 
@@ -5114,5 +5122,75 @@ describe('group boundary selection and editing', () => {
     editor.setLayout('org-chart');
     expect(editor.currentLayout).toBe('org-chart');
     expect(editor.selectedBoundary).toBe(0);
+  });
+});
+
+describe('task panel editing', () => {
+  it('[TC-6-12-4] exposes moveTask and setTaskPanelState as single undo steps', () => {
+    const source = '# Root\n\n- ○ A\n- ○ B\n- ○ C\n';
+    const { container, view, editor, changes } = setup(source);
+    const bId = nodeId(editor, '○ B');
+    clickNode(container, view, bId);
+
+    expect(editor.moveTask(bId, 0)).toBe(true);
+    expect(editor.selected).toBe(bId);
+    expect(editor.source).toMatch(/<!-- \^[A-Za-z0-9]{1,3},500000 -->/);
+    expect(
+      orderedTaskEntries(parseDocument(editor.source).document).map((entry) => entry.title),
+    ).toEqual(['B', 'A', 'C']);
+    expect(editor.canUndo).toBe(true);
+    expect(editor.undo()).toBe(true);
+    expect(editor.source).toBe(source);
+    expect(editor.canUndo).toBe(false);
+    expect(editor.redo()).toBe(true);
+    const moved = editor.source;
+
+    const before = changes.length;
+    expect(editor.setTaskPanelState(true, false)).toBe(true);
+    expect(editor.source).toBe(`---\nmarkmap:\n  tasks:\n    open: true\n---\n\n${moved}`);
+    expect(editor.selected).toBe(bId);
+    expect(changes.length).toBe(before + 1);
+    expect(editor.setTaskPanelState(true, false)).toBe(true);
+    expect(changes.length).toBe(before + 1);
+    expect(editor.undo()).toBe(true);
+    expect(editor.source).toBe(moved);
+    expect(editor.canUndo).toBe(true);
+    expect(editor.undo()).toBe(true);
+    expect(editor.source).toBe(source);
+    expect(editor.canUndo).toBe(false);
+    expect(editor.moveTask('missing', 0)).toBe(false);
+
+    const nested = setup('# Root\n\n- Parent\n  - ○ A\n- ○ B\n');
+    const oldTask = nodeId(nested.editor, '○ A');
+    clickNode(nested.container, nested.view, nodeId(nested.editor, 'Parent'));
+    key(nested.container, ' ');
+    type(nested.container, 'Renamed');
+    expect(nested.editor.moveTask(oldTask, 1)).toBe(true);
+    expect(nested.editor.source).toContain('- Renamed\n  - ○ A <!-- ^');
+    expect(nested.editor.source).toContain(',3000000 -->\n- ○ B\n');
+  });
+
+  it('[TC-6-12-5] selects a node and delegates unfolding and centering to the view', () => {
+    const source = '# Root\n\n- Parent\n  - ○ Child\n- Other\n';
+    const { container, view, editor } = setup(source);
+    const child = nodeId(editor, '○ Child');
+    clickNode(container, view, nodeId(editor, 'Other'));
+    view.folded.add(nodeId(editor, 'Parent'));
+
+    expect(editor.selectNode(child)).toBe(true);
+    expect(view.focused).toEqual([child]);
+    expect(view.focusOptions).toEqual([{ animate: false }]);
+    expect(editor.selected).toBe(child);
+    expect(selectedLabels(view, editor)).toEqual(['○ Child']);
+    expect(editor.selectNode('missing')).toBe(false);
+    expect(editor.selected).toBe(child);
+
+    clickNode(container, view, nodeId(editor, 'Parent'));
+    key(container, ' ');
+    type(container, 'Renamed');
+    expect(editor.selectNode(child)).toBe(true);
+    expect(editor.selected).not.toBe(child);
+    expect(selectedLabels(view, editor)).toEqual(['○ Child']);
+    expect(editor.selected).toBe(nodeId(editor, '○ Child'));
   });
 });

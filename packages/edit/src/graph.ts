@@ -91,7 +91,34 @@ function copyStandalone(
   slice: { start: number; end: number; prefix: string },
   ending: string,
 ): string {
-  const text = slice.start === slice.end ? '' : doc.source.slice(slice.start, slice.end);
+  const raw = slice.start === slice.end ? '' : doc.source.slice(slice.start, slice.end);
+  const referenced = new Set<string>();
+  for (const edge of doc.graph.edges) {
+    referenced.add(edge.from);
+    referenced.add(edge.to);
+  }
+  for (const group of doc.graph.groups) {
+    for (const root of group.roots) referenced.add(root);
+  }
+  const splices: Splice[] = [];
+  for (const id of doc.order) {
+    const identity = doc.nodes.get(id)?.identity;
+    if (!identity || identity.range === null) continue;
+    const from = identity.range.start - slice.start;
+    const to = identity.range.end - slice.start;
+    if (referenced.has(identity.id)) {
+      splices.push({ from, to, insert: `<!-- ^${identity.id} -->` });
+    } else {
+      let start = from;
+      while (start > 0) {
+        const char = raw[start - 1];
+        if (char !== ' ' && char !== '\t') break;
+        start -= 1;
+      }
+      splices.push({ from: start, to, insert: '' });
+    }
+  }
+  const text = applySplices(raw, splices).text;
   let result = slice.prefix
     ? text
       ? `${slice.prefix}${ending}${ending}${text}`
@@ -159,7 +186,19 @@ export function readPastedGraph(
     if (parsed.document.conventionIssues.some((issue) => issue.code === 'E_IDENTITY')) {
       throw new EditError('E_SHAPE', 'The pasted text has an identity without graph metadata');
     }
-    return { body: raw, edges: [], groups: [] };
+    const splices: Splice[] = [];
+    for (const id of parsed.document.order) {
+      const identity = parsed.document.nodes.get(id)!.identity;
+      if (!identity || identity.range === null) continue;
+      let from = identity.range.start;
+      while (from > 0) {
+        const char = raw[from - 1];
+        if (char !== ' ' && char !== '\t') break;
+        from -= 1;
+      }
+      splices.push({ from, to: identity.range.end, insert: '' });
+    }
+    return { body: applySplices(raw, splices).text, edges: [], groups: [] };
   }
   if (parsed.document.conventionIssues.length > 0) {
     throw new EditError('E_SHAPE', 'The pasted graph metadata is invalid');
@@ -185,13 +224,31 @@ export function readPastedGraph(
   const splices: Splice[] = [{ from: block.start, to: block.end, insert: '' }];
   for (const id of parsed.document.order) {
     const identity = parsed.document.nodes.get(id)?.identity;
-    const mapped = identity ? mapping.get(identity.id) : undefined;
-    if (!identity || identity.range === null || mapped === undefined) continue;
-    splices.push({
-      from: identity.range.start,
-      to: identity.range.end,
-      insert: `<!-- ^${mapped} -->`,
-    });
+    if (!identity || identity.range === null) continue;
+    const mapped = mapping.get(identity.id);
+    if (mapped !== undefined) {
+      splices.push({
+        from: identity.range.start,
+        to: identity.range.end,
+        insert: `<!-- ^${mapped} -->`,
+      });
+    } else if (refs.has(identity.id)) {
+      if (identity.weight !== null) {
+        splices.push({
+          from: identity.range.start,
+          to: identity.range.end,
+          insert: `<!-- ^${identity.id} -->`,
+        });
+      }
+    } else {
+      let from = identity.range.start;
+      while (from > 0) {
+        const char = raw[from - 1];
+        if (char !== ' ' && char !== '\t') break;
+        from -= 1;
+      }
+      splices.push({ from, to: identity.range.end, insert: '' });
+    }
   }
   const body = applySplices(raw, splices).text;
   const ref = (value: string): string => mapping.get(value) ?? value;
@@ -299,7 +356,7 @@ export function removeGraphNodes(doc: Document, removed: ReadonlySet<string>): G
   for (const id of doc.order) {
     if (removed.has(id)) continue;
     const identity = doc.nodes.get(id)?.identity;
-    if (!identity || identity.range === null) continue;
+    if (!identity || identity.range === null || identity.weight !== null) continue;
     if (!referenced.has(identity.id)) drop.push({ nodeId: id, range: identity.range });
   }
   const changed =

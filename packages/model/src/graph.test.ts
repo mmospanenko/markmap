@@ -55,7 +55,11 @@ describe('identity', () => {
     expect(a.identity?.id).toBe('a');
     expect(a.identity?.range).not.toBeNull();
     expect(labelText(doc, a)).toBe('A');
-    expect(doc.nodes.get(doc.root)?.identity).toEqual({ id: 'root', range: null });
+    expect(doc.nodes.get(doc.root)?.identity).toEqual({
+      id: 'root',
+      range: null,
+      weight: null,
+    });
     expect(doc.identities.get('a')).toBe(a.id);
     expect(doc.identities.get('root')).toBe(doc.root);
     expect(validateConventions(doc)).toEqual([]);
@@ -123,7 +127,11 @@ describe('identity', () => {
     const doc = parseDocument(
       '# Root <!-- ^a -->\n\n<!-- markmap: graph\nedges:\n  - from: a\n    to: root\n-->\n',
     ).document;
-    expect(doc.nodes.get(doc.root)?.identity).toEqual({ id: 'root', range: null });
+    expect(doc.nodes.get(doc.root)?.identity).toEqual({
+      id: 'root',
+      range: null,
+      weight: null,
+    });
     expect(messages(doc)).toMatch(/root/i);
   });
 
